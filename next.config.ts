@@ -4,6 +4,11 @@ const nextConfig: NextConfig = {
   // Enable React Compiler for better performance
   reactCompiler: true,
 
+  // Allow large backup uploads through proxy.ts
+  experimental: {
+    proxyClientMaxBodySize: '100mb',
+  },
+
   // Image optimization for Supabase Storage
   images: {
     remotePatterns: [

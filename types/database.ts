@@ -407,6 +407,105 @@ export interface Database {
 				};
 				Relationships: [];
 			};
+			profit_loss_access_settings: {
+				Row: {
+					id: string;
+					code_hash: string;
+					failed_attempts: number;
+					locked_until: string | null;
+					updated_by: string | null;
+					created_at: string;
+					updated_at: string;
+				};
+				Insert: {
+					id?: string;
+					code_hash: string;
+					failed_attempts?: number;
+					locked_until?: string | null;
+					updated_by?: string | null;
+					created_at?: string;
+					updated_at?: string;
+				};
+				Update: {
+					id?: string;
+					code_hash?: string;
+					failed_attempts?: number;
+					locked_until?: string | null;
+					updated_by?: string | null;
+					created_at?: string;
+					updated_at?: string;
+				};
+				Relationships: [];
+			};
+			vendor_commission_rates: {
+				Row: {
+					id: string;
+					vendor_id: string;
+					commission_percentage: number;
+					effective_from: string;
+					effective_to: string | null;
+					notes: string | null;
+					created_by: string | null;
+					created_at: string;
+				};
+				Insert: {
+					id?: string;
+					vendor_id: string;
+					commission_percentage: number;
+					effective_from?: string;
+					effective_to?: string | null;
+					notes?: string | null;
+					created_by?: string | null;
+					created_at?: string;
+				};
+				Update: {
+					id?: string;
+					vendor_id?: string;
+					commission_percentage?: number;
+					effective_from?: string;
+					effective_to?: string | null;
+					notes?: string | null;
+					created_by?: string | null;
+					created_at?: string;
+				};
+				Relationships: [];
+			};
+			business_expenses: {
+				Row: {
+					id: string;
+					expense_name: string;
+					expense_category: string;
+					description: string | null;
+					amount: number;
+					expense_date: string;
+					created_by: string | null;
+					created_at: string;
+					updated_at: string;
+				};
+				Insert: {
+					id?: string;
+					expense_name: string;
+					expense_category: string;
+					description?: string | null;
+					amount: number;
+					expense_date: string;
+					created_by?: string | null;
+					created_at?: string;
+					updated_at?: string;
+				};
+				Update: {
+					id?: string;
+					expense_name?: string;
+					expense_category?: string;
+					description?: string | null;
+					amount?: number;
+					expense_date?: string;
+					created_by?: string | null;
+					created_at?: string;
+					updated_at?: string;
+				};
+				Relationships: [];
+			};
 		};
 		Views: {
 			daily_summary: {
@@ -468,6 +567,28 @@ export interface Database {
 					is_exchanged: boolean;
 					token_number: string | null;
 					full_count: number;
+				}[];
+			};
+			verify_profit_loss_access_code: {
+				Args: {
+					p_code: string;
+				};
+				Returns: {
+					verified: boolean;
+					locked: boolean;
+					locked_until: string | null;
+					failed_attempts: number;
+				}[];
+			};
+			update_profit_loss_access_code: {
+				Args: {
+					p_current_code: string;
+					p_new_code: string;
+					p_updated_by?: string | null;
+				};
+				Returns: {
+					updated: boolean;
+					reason: string | null;
 				}[];
 			};
 		};

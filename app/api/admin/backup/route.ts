@@ -6,6 +6,7 @@ import {
   BACKUP_TABLES,
   BackupPayloadSchema,
   generateSqlBackup,
+  parseSqlBackup,
   type BackupPayload,
   type BackupTableName,
   type BackupTablesData,
@@ -216,8 +217,54 @@ export async function POST(request: Request) {
       );
     }
 
-    const rawBody = await request.json().catch(() => null);
-    const parsed = BackupPayloadSchema.safeParse(rawBody);
+    let rawBody: unknown = null;
+    try {
+      const rawText = await request.text();
+      if (!rawText || !rawText.trim()) {
+        return NextResponse.json(
+          {
+            error: 'Empty backup request body. If the file is very large, please restart the server after config update and try again.',
+            code: ERROR_CODES.VALIDATION_ERROR,
+          },
+          { status: HTTP_STATUS.BAD_REQUEST }
+        );
+      }
+      rawBody = JSON.parse(rawText);
+    } catch (parseErr) {
+      return NextResponse.json(
+        {
+          error: `Failed to read backup payload: ${parseErr instanceof Error ? parseErr.message : 'Invalid JSON'}`,
+          code: ERROR_CODES.VALIDATION_ERROR,
+        },
+        { status: HTTP_STATUS.BAD_REQUEST }
+      );
+    }
+
+    let candidatePayload: unknown = rawBody;
+
+    if (
+      rawBody &&
+      typeof rawBody === 'object' &&
+      'sql' in rawBody &&
+      typeof (rawBody as { sql?: unknown }).sql === 'string'
+    ) {
+      try {
+        candidatePayload = parseSqlBackup((rawBody as { sql: string }).sql);
+      } catch (sqlErr) {
+        return NextResponse.json(
+          {
+            error:
+              sqlErr instanceof Error
+                ? sqlErr.message
+                : 'Failed to parse .sql backup file',
+            code: ERROR_CODES.VALIDATION_ERROR,
+          },
+          { status: HTTP_STATUS.BAD_REQUEST }
+        );
+      }
+    }
+
+    const parsed = BackupPayloadSchema.safeParse(candidatePayload);
 
     if (!parsed.success) {
       const issues = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);

@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import {
   BACKUP_APP_NAME,
   BACKUP_TABLES,
+  parseSqlBackup,
   type BackupPayload,
   type BackupTableName,
   type TableRestoreResult,
@@ -146,10 +147,22 @@ export default function BackupPage() {
 
     try {
       const text = await file.text();
+      const isSqlFile =
+        file.name.toLowerCase().endsWith('.sql') || text.trimStart().startsWith('--');
+
+      if (isSqlFile) {
+        const sqlPayload = parseSqlBackup(text);
+        setSelectedFileName(file.name);
+        setParsedBackup(sqlPayload);
+        return;
+      }
+
       const json = JSON.parse(text) as Partial<BackupPayload>;
 
       if (json.app !== BACKUP_APP_NAME || !json.tables || typeof json.tables !== 'object') {
-        setError('Invalid backup file. Please select a valid Port City Republic JSON backup.');
+        setError(
+          'Invalid backup file. Please select a valid Port City Republic .json or .sql backup.'
+        );
         setSelectedFileName(null);
         setParsedBackup(null);
         return;
@@ -157,8 +170,12 @@ export default function BackupPage() {
 
       setSelectedFileName(file.name);
       setParsedBackup(json as BackupPayload);
-    } catch {
-      setError('Could not read the selected file. Make sure it is a valid .json backup file.');
+    } catch (parseErr) {
+      setError(
+        parseErr instanceof Error && file.name.toLowerCase().endsWith('.sql')
+          ? parseErr.message
+          : 'Could not read the selected file. Make sure it is a valid .json or .sql backup file.'
+      );
       setSelectedFileName(null);
       setParsedBackup(null);
     }
@@ -356,7 +373,7 @@ export default function BackupPage() {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".json,application/json"
+                accept=".json,.sql,application/json,application/sql,text/sql,text/plain"
                 onChange={(e) => void handleFileSelect(e)}
                 className="hidden"
               />
@@ -367,10 +384,10 @@ export default function BackupPage() {
               >
                 <FileJson className="h-8 w-8 text-slate-400" />
                 <span className="mt-2 text-sm font-medium text-slate-700">
-                  {selectedFileName ?? 'Click to select a .json backup file'}
+                  {selectedFileName ?? 'Click to select a .json or .sql backup file'}
                 </span>
                 <span className="mt-1 text-xs text-slate-500">
-                  Only files downloaded from Port City Republic backup are supported
+                  Supports both .json and .sql files downloaded from Port City Republic backup
                 </span>
               </button>
             </div>
