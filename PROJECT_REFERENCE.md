@@ -70,6 +70,7 @@ A ticket point-of-sale (POS) for a carnival. A cashier picks activities, chooses
 |---|---|
 | Modified | backup page, `app/api/admin/backup/route.ts`, `lib/backup.ts`, `next.config.ts`, `types/database.ts`, `package.json` |
 | Untracked | `app/profit-loss/`, `app/api/profit-loss/`, `lib/profit-loss.ts`, `lib/profit-loss-auth.ts`, `types/profit-loss.ts`, migration `026`, Carnival P&L (`components/profit-loss/`, `lib/carnival-*.ts`, `types/carnival-pl.ts`, `tests/`, migration `027`), `portcity_republic_codebase.md`, this file |
+| Untracked | `PROFIT_LOSS_MODULE.md`: guide and full copy of the Profit & Loss code (2026-12-29) for installing it in another system. It is a copy: later code changes are not in it |
 | Untracked, **do not commit** | `supabase/migrations/portcity-backup-2026-12-20-20-01-39.sql` (127 MB of real data, see S2) |
 
 **Checks run on 2026-12-24:** type check passes. Lint reports 43 problems (19 errors, 24 warnings), mostly `any` types and unused imports. `npm test` covers only the Carnival P&L calculation and import (18 tests). `next build` passes.
