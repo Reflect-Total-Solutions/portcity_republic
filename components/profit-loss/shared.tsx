@@ -36,12 +36,34 @@ export class ApiError extends Error {
   }
 }
 
+/** Reads a typed amount; commas and spaces are allowed ("25,000.50"). Null when it is not a number. */
+export function parseAmount(text: string): number | null {
+  const clean = text.replace(/[,\s]/g, '');
+  return /^-?(\d+\.?\d{0,2}|\.\d{1,2})$/.test(clean) ? Number(clean) : null;
+}
+
+const TIMEOUT_MS = 60_000;
+
 export async function callApi<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
+  // Without a limit, a request that never answers would leave the page silent.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    response = await fetch(`/api/profit-loss/carnival/${path}`, { cache: 'no-store', ...init });
+    response = await fetch(`/api/profit-loss/carnival/${path}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+      ...init,
+    });
   } catch {
-    throw new ApiError('Unable to reach the server. Please try again.');
+    if (!controller.signal.aborted) throw new ApiError('Unable to reach the server. Please try again.');
+    throw new ApiError(
+      init?.method
+        ? 'The server did not answer in time. It may still have been saved: reload the page and check before trying again.'
+        : 'The server did not answer in time. Please try again.'
+    );
+  } finally {
+    clearTimeout(timer);
   }
   const payload = (await response.json().catch(() => ({}))) as {
     data?: T;

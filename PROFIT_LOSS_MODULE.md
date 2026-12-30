@@ -50,7 +50,7 @@ An expense typed on one tab does not appear in the other. The Profit & Loss tab 
 ## 2. Known limits: read before installing
 
 - **The database scripts were checked by reading only, not in a test run by the author of this guide.** Run them on a test Supabase project first.
-- **Open problem:** on 28 December 2026 the user reported that **Enter amount** did not save. The cause was not confirmed. The first thing to check is that every table in section 7 exists.
+- **Open problem:** on 28 December 2026 the user reported that **Enter amount** did not save. No message appeared. On 30 December the form was changed so that it always shows a message: it accepts commas, names the wrong field, and reports a server that does not answer within 60 seconds. The original cause was not confirmed.
 - **Not tried in a browser:** vendor grouping, the Enter amount window, the snapshot page (edit, recalculate, delete, PDF, Excel) and the current game form. Test these after installing.
 - **No login is needed to open `/profit-loss`,** only the 6-digit code. See section 8 to change that.
 - **A game needs at least one POS activity.** The form names a game after its activities, so a charge on all income (such as a venue's 16%) is entered as a Direct expense category with **Automatic: % of total income**.
@@ -4933,6 +4933,7 @@ import {
   type Notice,
   NoticeBox,
   num,
+  parseAmount,
   sendJson,
   td,
   th,
@@ -4996,7 +4997,16 @@ export default function ExpenseEntries({
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    const body = { ...form, amount: Number(form.amount), description: form.description.trim() || null };
+    // Checked here, not by the browser: Safari can refuse a form without a clear message.
+    const fail = (text: string) => setNotice({ kind: 'error', text });
+    const amount = parseAmount(form.amount);
+    if (!form.category_id) return fail('Choose a category.');
+    if (amount === null) return fail('Type the amount as a number, for example 25000 or 25,000.50.');
+    if (amount === 0) return fail('The amount cannot be 0. To remove an expense, use Delete.');
+    if (!form.period_start || !form.period_end) return fail('Choose both dates.');
+    if (form.period_end < form.period_start) return fail('The To date cannot be before the From date.');
+
+    const body = { ...form, amount, description: form.description.trim() || null };
     const saved = await run(
       () => (editingId ? sendJson(`expenses/${editingId}`, 'PUT', body) : sendJson('expenses', 'POST', body)),
       `${nameOf(form.category_id)}: LKR ${formatAmount(body.amount)} saved.`
@@ -5028,7 +5038,7 @@ export default function ExpenseEntries({
             : 'For a monthly bill choose the whole month: it is spread evenly over the days. For a one-day cost use the same date twice.'
         }
       >
-        <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
+        <form noValidate onSubmit={(e) => void handleSave(e)} className="space-y-4">
           <div className={`grid grid-cols-1 gap-3 ${category ? 'sm:grid-cols-3' : 'sm:grid-cols-2 lg:grid-cols-4'}`}>
             {category ? null : (
               <Field label="Category">
@@ -5060,9 +5070,10 @@ export default function ExpenseEntries({
             )}
             <Field label="Amount (LKR)">
               <input
-                type="number"
-                step="0.01"
-                required
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="25,000.00"
                 autoFocus={Boolean(category)}
                 className={inputClass}
                 value={form.amount}
@@ -5100,7 +5111,7 @@ export default function ExpenseEntries({
           <NoticeBox notice={notice ?? (settings.error ? { kind: 'error', text: settings.error } : null)} />
           <div className="flex gap-2">
             <Button type="submit" disabled={isBusy}>
-              {editingId ? 'Save changes' : 'Add expense'}
+              {isBusy ? 'Saving...' : editingId ? 'Save changes' : 'Add expense'}
             </Button>
             {editingId ? (
               <Button
@@ -6520,23 +6531,54 @@ export function monthPeriod(month: string): Period {
   return { from, to: from <= today && today < to ? today : to };
 }
 
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+/** Month and year are lists because Safari has no month picker: it shows a plain text box. */
 export default function PeriodPicker({ value, onChange }: { value: Period; onChange: (value: Period) => void }) {
   const month = value.from.slice(0, 7);
   const isMonth = monthPeriod(month).from === value.from && monthPeriod(month).to === value.to;
+
+  const [year, monthNo] = month.split('-');
+  const thisYear = Number(colomboToday().slice(0, 4));
+  const years = Array.from(new Set([year, ...[1, 0, -1, -2, -3, -4].map((n) => String(thisYear + n))]))
+    .sort()
+    .reverse();
 
   // A date input is empty while a date is being typed; keep the last valid date.
   const setFrom = (from: string) => from && onChange({ from, to: value.to < from ? from : value.to });
   const setTo = (to: string) => to && onChange({ from: value.from > to ? to : value.from, to });
 
   return (
-    <div className="mt-5 grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-3">
+    <div className="mt-5 grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-4">
       <Field label="Month">
-        <input
-          type="month"
+        <select
           className={inputClass}
-          value={isMonth ? month : ''}
-          onChange={(e) => e.target.value && onChange(monthPeriod(e.target.value))}
-        />
+          value={isMonth ? monthNo : ''}
+          onChange={(e) => e.target.value && onChange(monthPeriod(`${year}-${e.target.value}`))}
+        >
+          <option value="">Choose...</option>
+          {MONTHS.map((name, i) => (
+            <option key={name} value={String(i + 1).padStart(2, '0')}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Year">
+        <select
+          className={inputClass}
+          value={year}
+          onChange={(e) => onChange(monthPeriod(`${e.target.value}-${monthNo}`))}
+        >
+          {years.map((y) => (
+            <option key={y} value={y}>
+              {y}
+            </option>
+          ))}
+        </select>
       </Field>
       <Field label="From date">
         <input type="date" className={inputClass} value={value.from} onChange={(e) => setFrom(e.target.value)} />
@@ -8086,12 +8128,34 @@ export class ApiError extends Error {
   }
 }
 
+/** Reads a typed amount; commas and spaces are allowed ("25,000.50"). Null when it is not a number. */
+export function parseAmount(text: string): number | null {
+  const clean = text.replace(/[,\s]/g, '');
+  return /^-?(\d+\.?\d{0,2}|\.\d{1,2})$/.test(clean) ? Number(clean) : null;
+}
+
+const TIMEOUT_MS = 60_000;
+
 export async function callApi<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
+  // Without a limit, a request that never answers would leave the page silent.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    response = await fetch(`/api/profit-loss/carnival/${path}`, { cache: 'no-store', ...init });
+    response = await fetch(`/api/profit-loss/carnival/${path}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+      ...init,
+    });
   } catch {
-    throw new ApiError('Unable to reach the server. Please try again.');
+    if (!controller.signal.aborted) throw new ApiError('Unable to reach the server. Please try again.');
+    throw new ApiError(
+      init?.method
+        ? 'The server did not answer in time. It may still have been saved: reload the page and check before trying again.'
+        : 'The server did not answer in time. Please try again.'
+    );
+  } finally {
+    clearTimeout(timer);
   }
   const payload = (await response.json().catch(() => ({}))) as {
     data?: T;

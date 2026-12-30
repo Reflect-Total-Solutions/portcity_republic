@@ -324,6 +324,8 @@ Tax              = net before tax × tax %, per calendar month, never below zero
 - The game form has no Name, basis or sponsorship field (removed at the user's request, 2026-12-28). A new game is named after its ticked POS activities, uses its own income and has 0% sponsorship. Older games keep their saved values. For a new charge on total income (such as Port City), use a Direct expense category with "Automatic: % of total income".
 - The Daily Profit page (`/profit-loss/daily`) was removed at the user's request on 2026-12-28. Its parts are kept but unused: `DailyView.tsx`, `DayEntryForm.tsx`, `ImportPanel.tsx` and the `entries` API routes. Income already entered by hand still replaces POS sales in the statement, but no page can change it now.
 - Hand-entered expenses can be typed on the Profit & Loss tab (button beside the line). It uses the statement's own dates, so it shows exactly the amount typed.
+- **Safari:** desktop Safari has no `type="month"` input, so `PeriodPicker` uses Month and Year lists. Do not put `type="month"` back.
+- **Enter amount:** the form checks its own fields (`noValidate`, `parseAmount` in `shared.tsx`, commas allowed) so there is always a visible message. On 2026-12-28 to 30 the user reported that it did not save and showed nothing; cause not confirmed **[CHECK]**.
 - Overview expenses (`business_expenses`) and vendor rates are **not** used here. A warning appears when overview expenses fall in the period.
 
 - Settings start empty. Until a tax rate is saved, 15% is used (`DEFAULT_TAX_PERCENT`).

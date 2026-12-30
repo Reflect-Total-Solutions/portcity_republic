@@ -16,6 +16,7 @@ import {
   type Notice,
   NoticeBox,
   num,
+  parseAmount,
   sendJson,
   td,
   th,
@@ -79,7 +80,16 @@ export default function ExpenseEntries({
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    const body = { ...form, amount: Number(form.amount), description: form.description.trim() || null };
+    // Checked here, not by the browser: Safari can refuse a form without a clear message.
+    const fail = (text: string) => setNotice({ kind: 'error', text });
+    const amount = parseAmount(form.amount);
+    if (!form.category_id) return fail('Choose a category.');
+    if (amount === null) return fail('Type the amount as a number, for example 25000 or 25,000.50.');
+    if (amount === 0) return fail('The amount cannot be 0. To remove an expense, use Delete.');
+    if (!form.period_start || !form.period_end) return fail('Choose both dates.');
+    if (form.period_end < form.period_start) return fail('The To date cannot be before the From date.');
+
+    const body = { ...form, amount, description: form.description.trim() || null };
     const saved = await run(
       () => (editingId ? sendJson(`expenses/${editingId}`, 'PUT', body) : sendJson('expenses', 'POST', body)),
       `${nameOf(form.category_id)}: LKR ${formatAmount(body.amount)} saved.`
@@ -111,7 +121,7 @@ export default function ExpenseEntries({
             : 'For a monthly bill choose the whole month: it is spread evenly over the days. For a one-day cost use the same date twice.'
         }
       >
-        <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
+        <form noValidate onSubmit={(e) => void handleSave(e)} className="space-y-4">
           <div className={`grid grid-cols-1 gap-3 ${category ? 'sm:grid-cols-3' : 'sm:grid-cols-2 lg:grid-cols-4'}`}>
             {category ? null : (
               <Field label="Category">
@@ -143,9 +153,10 @@ export default function ExpenseEntries({
             )}
             <Field label="Amount (LKR)">
               <input
-                type="number"
-                step="0.01"
-                required
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="25,000.00"
                 autoFocus={Boolean(category)}
                 className={inputClass}
                 value={form.amount}
@@ -183,7 +194,7 @@ export default function ExpenseEntries({
           <NoticeBox notice={notice ?? (settings.error ? { kind: 'error', text: settings.error } : null)} />
           <div className="flex gap-2">
             <Button type="submit" disabled={isBusy}>
-              {editingId ? 'Save changes' : 'Add expense'}
+              {isBusy ? 'Saving...' : editingId ? 'Save changes' : 'Add expense'}
             </Button>
             {editingId ? (
               <Button
