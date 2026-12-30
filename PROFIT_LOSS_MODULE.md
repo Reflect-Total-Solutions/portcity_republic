@@ -27,11 +27,11 @@ Everything needed to add the Profit & Loss section of Port City Republic to anot
 
 ## 1. What the module does
 
-The section lives at `/profit-loss` and has three tabs. It asks for a 6-digit access code.
+The section lives at `/profit-loss` and asks for a 6-digit access code. It shows two tabs, Profit & Loss and Settings. **Overview is hidden but its code is included** in `components/profit-loss/OverviewPage.tsx`. To show it, export that component from `app/profit-loss/page.tsx` and restore its line in `SectionNav.tsx`. The parts of this guide about the Overview tab apply only then.
 
 | Tab | Address | What it does |
 |---|---|---|
-| **Overview** | `/profit-loss` | Cash and card sales, commission payable to each vendor, other business expenses, net profit, Excel and PDF export, change access code |
+| **Overview** (hidden) | `/profit-loss` | Cash and card sales, commission payable to each vendor, other business expenses, net profit, Excel and PDF export, change access code |
 | **Profit & Loss** | `/profit-loss/carnival` | Full statement for any dates up to a year: income by game grouped by vendor, direct expenses, admin and finance expenses, tax, net profit. Hand-entered expenses are typed here with **Enter amount**. Snapshots are saved here |
 | **Settings** | `/profit-loss/settings` | Games with their share %, expense categories, income tax % |
 
@@ -54,7 +54,7 @@ An expense typed on one tab does not appear in the other. The Profit & Loss tab 
 - **Not tried in a browser:** vendor grouping, the Enter amount window, the snapshot page (edit, recalculate, delete, PDF, Excel) and the current game form. Test these after installing.
 - **No login is needed to open `/profit-loss`,** only the 6-digit code. See section 8 to change that.
 - **A game needs at least one POS activity.** The form names a game after its activities, so a charge on all income (such as a venue's 16%) is entered as a Direct expense category with **Automatic: % of total income**.
-- **Left out of this guide:** the removed Daily Profit page, manual daily income and Excel import. Nothing in the three tabs uses them. The `carnival_daily_entries` table is still required, because the statement reads it.
+- **Left out of this guide:** the removed Daily Profit page, manual daily income and Excel import. Nothing in the tabs uses them. The `carnival_daily_entries` table is still required, because the statement reads it.
 - **Backups:** if the other system has its own backup page, add the new tables to it.
 
 ## 3. What the other system must already have
@@ -167,7 +167,7 @@ node extract-pl.mjs --write
 
 5. **Database types.** If the other system has `types/database.ts` with typed tables, add the block in section 11 called "Database types". The `carnival_*` tables do not need types.
 
-6. **Choose the access code.** In `026_create_profit_loss_module.sql`, replace `PUT-6-DIGITS-HERE` with your own 6 digits. The script stops with an error if you forget. Do not commit the real code: change it back after running, or change the code on the Overview tab afterwards.
+6. **Choose the access code.** In `026_create_profit_loss_module.sql`, replace `PUT-6-DIGITS-HERE` with your own 6 digits. The script stops with an error if you forget. Do not commit the real code: change it back after running. The **Change Access Code** button is on the hidden Overview page.
 
 7. **Run the SQL** in the Supabase SQL Editor of the **other** system: first `026`, then `027`. Select nothing before pressing Run, or only the selected part runs. If those numbers are already used in that project, rename the files; the order is what matters. Supabase may show a "destructive" warning because of `drop trigger if exists`: it only recreates triggers on this module's own tables.
 
@@ -3054,7 +3054,7 @@ export async function computeCarnivalReport(from: string, to: string): Promise<C
 
   if (otherExpenses.count) {
     report.statement.warnings.push(
-      `${otherExpenses.count} expense(s) on the P&L Overview page fall in this period. They are kept separately and are not included here.`
+      `${otherExpenses.count} expense(s) from the hidden Overview page fall in this period. They are kept separately and are not included here.`
     );
   }
   return report;
@@ -4800,6 +4800,394 @@ export default function CarnivalSettingsPage() {
 
 <!-- file: app/profit-loss/page.tsx -->
 ````tsx
+import { redirect } from 'next/navigation';
+
+// Overview is hidden for now. Its code is kept in components/profit-loss/OverviewPage.tsx.
+// To show it again: export that component here, and add its tab back in SectionNav.tsx.
+export default function ProfitLossPage() {
+  redirect('/profit-loss/carnival');
+}
+````
+
+### Components
+
+#### `components/profit-loss/AccessGate.tsx`
+
+<!-- file: components/profit-loss/AccessGate.tsx -->
+````tsx
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Lock } from 'lucide-react';
+
+import { Button } from '@/components/ui/button';
+
+import { inputClass, LOCKED_EVENT, NoticeBox } from './shared';
+
+/** Asks for the same 6-digit access code as the P&L overview page. The API checks it too. */
+export default function AccessGate({ children }: { children: React.ReactNode }) {
+  const [state, setState] = useState<'checking' | 'locked' | 'open'>('checking');
+  const [code, setCode] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [isVerifying, setIsVerifying] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/profit-loss/auth', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then(
+        (data: { authenticated?: boolean }) => active && setState(data.authenticated ? 'open' : 'locked'),
+        () => active && setState('locked')
+      );
+    const lock = () => setState('locked');
+    window.addEventListener(LOCKED_EVENT, lock);
+    return () => {
+      active = false;
+      window.removeEventListener(LOCKED_EVENT, lock);
+    };
+  }, []);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setIsVerifying(true);
+    try {
+      const res = await fetch('/api/profit-loss/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+      });
+      const payload = (await res.json()) as { authenticated?: boolean; error?: string };
+      if (!res.ok || !payload.authenticated) {
+        setError(payload.error ?? 'Invalid access code');
+        return;
+      }
+      setCode('');
+      setState('open');
+    } catch {
+      setError('Unable to verify access code. Please try again.');
+    } finally {
+      setIsVerifying(false);
+    }
+  }
+
+  if (state === 'open') return children;
+
+  if (state === 'checking') {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white px-8 py-6 text-sm text-slate-600 shadow-sm">
+        Checking Profit &amp; Loss access session...
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto mt-10 w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-slate-900 text-white">
+        <Lock className="h-6 w-6" />
+      </div>
+      <h1 className="mt-4 text-center text-xl font-bold text-slate-900">Profit &amp; Loss Access</h1>
+      <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-4">
+        <label className="block">
+          <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">6-Digit Access Code</span>
+          <input
+            type="password"
+            inputMode="numeric"
+            maxLength={6}
+            autoFocus
+            required
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            className={`${inputClass} mt-1.5 text-center text-2xl tracking-[0.5em]`}
+          />
+        </label>
+        <NoticeBox notice={error ? { kind: 'error', text: error } : null} />
+        <Button type="submit" className="w-full" disabled={isVerifying || code.length !== 6}>
+          {isVerifying ? 'Verifying...' : 'Unlock Profit & Loss'}
+        </Button>
+      </form>
+    </div>
+  );
+}
+````
+
+#### `components/profit-loss/ExpenseEntries.tsx`
+
+<!-- file: components/profit-loss/ExpenseEntries.tsx -->
+````tsx
+'use client';
+
+import { useState } from 'react';
+
+import { Button } from '@/components/ui/button';
+import { monthRange } from '@/lib/carnival-pl';
+import type { CarnivalExpenseEntry, CarnivalSettings } from '@/types/carnival-pl';
+
+import type { Period } from './PeriodPicker';
+import {
+  callApi,
+  Card,
+  Field,
+  formatAmount,
+  inputClass,
+  type Notice,
+  NoticeBox,
+  num,
+  sendJson,
+  td,
+  th,
+  toNotice,
+  useCarnivalData,
+} from './shared';
+
+const GROUPS = [
+  { value: 'direct', label: 'Direct' },
+  { value: 'admin', label: 'Administration' },
+  { value: 'finance', label: 'Finance' },
+] as const;
+
+/** With a category, only that category's amounts are shown and entered. */
+export default function ExpenseEntries({
+  period,
+  category,
+  onSaved,
+}: {
+  period: Period;
+  category?: { id: string; name: string };
+  onSaved: () => void;
+}) {
+  const settings = useCarnivalData<CarnivalSettings>('settings');
+  const entries = useCarnivalData<CarnivalExpenseEntry[]>(`expenses?from=${period.from}&to=${period.to}`);
+
+  // For one category the dates are those of the statement, so it shows exactly the amount typed.
+  const dates = category ? period : monthRange(period.from.slice(0, 7));
+  const blank = {
+    category_id: category?.id ?? '',
+    amount: '',
+    period_start: dates.from,
+    period_end: dates.to,
+    description: '',
+  };
+  const [form, setForm] = useState(blank);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice>(null);
+  const [isBusy, setIsBusy] = useState(false);
+
+  const categories = settings.data?.categories ?? [];
+  const nameOf = (id: string) => categories.find((c) => c.id === id)?.name ?? category?.name ?? '-';
+  const rows = (entries.data ?? []).filter((entry) => !category || entry.category_id === category.id);
+
+  async function run(action: () => Promise<unknown>, message: string) {
+    setIsBusy(true);
+    setNotice(null);
+    try {
+      await action();
+      setNotice({ kind: 'success', text: message });
+      entries.reload();
+      onSaved();
+      return true;
+    } catch (error) {
+      setNotice(toNotice(error));
+      return false;
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    const body = { ...form, amount: Number(form.amount), description: form.description.trim() || null };
+    const saved = await run(
+      () => (editingId ? sendJson(`expenses/${editingId}`, 'PUT', body) : sendJson('expenses', 'POST', body)),
+      `${nameOf(form.category_id)}: LKR ${formatAmount(body.amount)} saved.`
+    );
+    if (saved) {
+      setEditingId(null);
+      // Keep the dates, so a month's bills can be entered one after another.
+      setForm({ ...form, category_id: blank.category_id, amount: '', description: '' });
+    }
+  }
+
+  async function handleDelete(entry: CarnivalExpenseEntry) {
+    if (!window.confirm(`Delete ${nameOf(entry.category_id)}, LKR ${formatAmount(entry.amount)}? This cannot be undone.`)) return;
+    if (await run(() => callApi(`expenses/${entry.id}`, { method: 'DELETE' }), 'Expense deleted.')) {
+      if (editingId === entry.id) {
+        setEditingId(null);
+        setForm(blank);
+      }
+    }
+  }
+
+  return (
+    <>
+      <Card
+        title={editingId ? 'Edit Expense' : 'Add Expense'}
+        description={
+          category
+            ? 'The amount is spread evenly over these dates. If you choose dates outside the statement, it shows only the part inside.'
+            : 'For a monthly bill choose the whole month: it is spread evenly over the days. For a one-day cost use the same date twice.'
+        }
+      >
+        <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
+          <div className={`grid grid-cols-1 gap-3 ${category ? 'sm:grid-cols-3' : 'sm:grid-cols-2 lg:grid-cols-4'}`}>
+            {category ? null : (
+              <Field label="Category">
+                <select
+                  required
+                  className={inputClass}
+                  value={form.category_id}
+                  onChange={(e) => setForm({ ...form, category_id: e.target.value })}
+                >
+                  <option value="">Choose...</option>
+                  {GROUPS.map((group) => (
+                    <optgroup key={group.value} label={group.label}>
+                      {categories
+                        .filter(
+                          (c) =>
+                            c.expense_group === group.value &&
+                            (c.id === form.category_id || !c.disabled_from || c.disabled_from > form.period_start)
+                        )
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                            {c.calc_method === 'manual' ? '' : ' (automatic; adds to it)'}
+                          </option>
+                        ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </Field>
+            )}
+            <Field label="Amount (LKR)">
+              <input
+                type="number"
+                step="0.01"
+                required
+                autoFocus={Boolean(category)}
+                className={inputClass}
+                value={form.amount}
+                onChange={(e) => setForm({ ...form, amount: e.target.value })}
+              />
+            </Field>
+            <Field label="From date">
+              <input
+                type="date"
+                required
+                className={inputClass}
+                value={form.period_start}
+                onChange={(e) => setForm({ ...form, period_start: e.target.value })}
+              />
+            </Field>
+            <Field label="To date">
+              <input
+                type="date"
+                required
+                min={form.period_start}
+                className={inputClass}
+                value={form.period_end}
+                onChange={(e) => setForm({ ...form, period_end: e.target.value })}
+              />
+            </Field>
+          </div>
+          <Field label="Description (optional)">
+            <input
+              className={inputClass}
+              maxLength={300}
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+            />
+          </Field>
+          <NoticeBox notice={notice ?? (settings.error ? { kind: 'error', text: settings.error } : null)} />
+          <div className="flex gap-2">
+            <Button type="submit" disabled={isBusy}>
+              {editingId ? 'Save changes' : 'Add expense'}
+            </Button>
+            {editingId ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setEditingId(null);
+                  setForm(blank);
+                }}
+              >
+                Cancel
+              </Button>
+            ) : null}
+          </div>
+        </form>
+      </Card>
+
+      <Card title="Expenses in This Period" description={`Entries that touch ${period.from} to ${period.to}. Amounts are for the full entry.`}>
+        {entries.error ? <NoticeBox notice={{ kind: 'error', text: entries.error }} /> : null}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr className="border-b border-slate-200">
+                <th className={th}>Category</th>
+                <th className={th}>Dates</th>
+                <th className={th}>Description</th>
+                <th className={`${th} text-right`}>Amount</th>
+                <th className={th} />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.map((entry) => (
+                <tr key={entry.id}>
+                  <td className={`${td} font-medium text-slate-900`}>{nameOf(entry.category_id)}</td>
+                  <td className={`${td} whitespace-nowrap text-slate-600`}>
+                    {entry.period_start === entry.period_end
+                      ? entry.period_start
+                      : `${entry.period_start} to ${entry.period_end}`}
+                  </td>
+                  <td className={`${td} text-slate-600`}>{entry.description ?? '-'}</td>
+                  <td className={`${td} ${num}`}>{formatAmount(entry.amount)}</td>
+                  <td className="py-2 text-right whitespace-nowrap">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setEditingId(entry.id);
+                        setNotice(null);
+                        setForm({
+                          category_id: entry.category_id,
+                          amount: String(entry.amount),
+                          period_start: entry.period_start,
+                          period_end: entry.period_end,
+                          description: entry.description ?? '',
+                        });
+                      }}
+                    >
+                      Edit
+                    </Button>{' '}
+                    <Button type="button" size="sm" variant="destructive" disabled={isBusy} onClick={() => void handleDelete(entry)}>
+                      Delete
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+              {entries.data && rows.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-6 text-center text-slate-500">
+                    No expenses entered for this period.
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </>
+  );
+}
+````
+
+#### `components/profit-loss/OverviewPage.tsx`
+
+<!-- file: components/profit-loss/OverviewPage.tsx -->
+````tsx
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -6113,381 +6501,6 @@ export default function ProfitLossPage() {
 }
 ````
 
-### Components
-
-#### `components/profit-loss/AccessGate.tsx`
-
-<!-- file: components/profit-loss/AccessGate.tsx -->
-````tsx
-'use client';
-
-import { useEffect, useState } from 'react';
-import { Lock } from 'lucide-react';
-
-import { Button } from '@/components/ui/button';
-
-import { inputClass, LOCKED_EVENT, NoticeBox } from './shared';
-
-/** Asks for the same 6-digit access code as the P&L overview page. The API checks it too. */
-export default function AccessGate({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<'checking' | 'locked' | 'open'>('checking');
-  const [code, setCode] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [isVerifying, setIsVerifying] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    fetch('/api/profit-loss/auth', { cache: 'no-store' })
-      .then((res) => res.json())
-      .then(
-        (data: { authenticated?: boolean }) => active && setState(data.authenticated ? 'open' : 'locked'),
-        () => active && setState('locked')
-      );
-    const lock = () => setState('locked');
-    window.addEventListener(LOCKED_EVENT, lock);
-    return () => {
-      active = false;
-      window.removeEventListener(LOCKED_EVENT, lock);
-    };
-  }, []);
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setIsVerifying(true);
-    try {
-      const res = await fetch('/api/profit-loss/auth', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code }),
-      });
-      const payload = (await res.json()) as { authenticated?: boolean; error?: string };
-      if (!res.ok || !payload.authenticated) {
-        setError(payload.error ?? 'Invalid access code');
-        return;
-      }
-      setCode('');
-      setState('open');
-    } catch {
-      setError('Unable to verify access code. Please try again.');
-    } finally {
-      setIsVerifying(false);
-    }
-  }
-
-  if (state === 'open') return children;
-
-  if (state === 'checking') {
-    return (
-      <div className="rounded-2xl border border-slate-200 bg-white px-8 py-6 text-sm text-slate-600 shadow-sm">
-        Checking Profit &amp; Loss access session...
-      </div>
-    );
-  }
-
-  return (
-    <div className="mx-auto mt-10 w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-slate-900 text-white">
-        <Lock className="h-6 w-6" />
-      </div>
-      <h1 className="mt-4 text-center text-xl font-bold text-slate-900">Profit &amp; Loss Access</h1>
-      <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-4">
-        <label className="block">
-          <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">6-Digit Access Code</span>
-          <input
-            type="password"
-            inputMode="numeric"
-            maxLength={6}
-            autoFocus
-            required
-            value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-            className={`${inputClass} mt-1.5 text-center text-2xl tracking-[0.5em]`}
-          />
-        </label>
-        <NoticeBox notice={error ? { kind: 'error', text: error } : null} />
-        <Button type="submit" className="w-full" disabled={isVerifying || code.length !== 6}>
-          {isVerifying ? 'Verifying...' : 'Unlock Profit & Loss'}
-        </Button>
-      </form>
-    </div>
-  );
-}
-````
-
-#### `components/profit-loss/ExpenseEntries.tsx`
-
-<!-- file: components/profit-loss/ExpenseEntries.tsx -->
-````tsx
-'use client';
-
-import { useState } from 'react';
-
-import { Button } from '@/components/ui/button';
-import { monthRange } from '@/lib/carnival-pl';
-import type { CarnivalExpenseEntry, CarnivalSettings } from '@/types/carnival-pl';
-
-import type { Period } from './PeriodPicker';
-import {
-  callApi,
-  Card,
-  Field,
-  formatAmount,
-  inputClass,
-  type Notice,
-  NoticeBox,
-  num,
-  sendJson,
-  td,
-  th,
-  toNotice,
-  useCarnivalData,
-} from './shared';
-
-const GROUPS = [
-  { value: 'direct', label: 'Direct' },
-  { value: 'admin', label: 'Administration' },
-  { value: 'finance', label: 'Finance' },
-] as const;
-
-/** With a category, only that category's amounts are shown and entered. */
-export default function ExpenseEntries({
-  period,
-  category,
-  onSaved,
-}: {
-  period: Period;
-  category?: { id: string; name: string };
-  onSaved: () => void;
-}) {
-  const settings = useCarnivalData<CarnivalSettings>('settings');
-  const entries = useCarnivalData<CarnivalExpenseEntry[]>(`expenses?from=${period.from}&to=${period.to}`);
-
-  // For one category the dates are those of the statement, so it shows exactly the amount typed.
-  const dates = category ? period : monthRange(period.from.slice(0, 7));
-  const blank = {
-    category_id: category?.id ?? '',
-    amount: '',
-    period_start: dates.from,
-    period_end: dates.to,
-    description: '',
-  };
-  const [form, setForm] = useState(blank);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<Notice>(null);
-  const [isBusy, setIsBusy] = useState(false);
-
-  const categories = settings.data?.categories ?? [];
-  const nameOf = (id: string) => categories.find((c) => c.id === id)?.name ?? category?.name ?? '-';
-  const rows = (entries.data ?? []).filter((entry) => !category || entry.category_id === category.id);
-
-  async function run(action: () => Promise<unknown>, message: string) {
-    setIsBusy(true);
-    setNotice(null);
-    try {
-      await action();
-      setNotice({ kind: 'success', text: message });
-      entries.reload();
-      onSaved();
-      return true;
-    } catch (error) {
-      setNotice(toNotice(error));
-      return false;
-    } finally {
-      setIsBusy(false);
-    }
-  }
-
-  async function handleSave(e: React.FormEvent) {
-    e.preventDefault();
-    const body = { ...form, amount: Number(form.amount), description: form.description.trim() || null };
-    const saved = await run(
-      () => (editingId ? sendJson(`expenses/${editingId}`, 'PUT', body) : sendJson('expenses', 'POST', body)),
-      `${nameOf(form.category_id)}: LKR ${formatAmount(body.amount)} saved.`
-    );
-    if (saved) {
-      setEditingId(null);
-      // Keep the dates, so a month's bills can be entered one after another.
-      setForm({ ...form, category_id: blank.category_id, amount: '', description: '' });
-    }
-  }
-
-  async function handleDelete(entry: CarnivalExpenseEntry) {
-    if (!window.confirm(`Delete ${nameOf(entry.category_id)}, LKR ${formatAmount(entry.amount)}? This cannot be undone.`)) return;
-    if (await run(() => callApi(`expenses/${entry.id}`, { method: 'DELETE' }), 'Expense deleted.')) {
-      if (editingId === entry.id) {
-        setEditingId(null);
-        setForm(blank);
-      }
-    }
-  }
-
-  return (
-    <>
-      <Card
-        title={editingId ? 'Edit Expense' : 'Add Expense'}
-        description={
-          category
-            ? 'The amount is spread evenly over these dates. If you choose dates outside the statement, it shows only the part inside.'
-            : 'For a monthly bill choose the whole month: it is spread evenly over the days. For a one-day cost use the same date twice.'
-        }
-      >
-        <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
-          <div className={`grid grid-cols-1 gap-3 ${category ? 'sm:grid-cols-3' : 'sm:grid-cols-2 lg:grid-cols-4'}`}>
-            {category ? null : (
-              <Field label="Category">
-                <select
-                  required
-                  className={inputClass}
-                  value={form.category_id}
-                  onChange={(e) => setForm({ ...form, category_id: e.target.value })}
-                >
-                  <option value="">Choose...</option>
-                  {GROUPS.map((group) => (
-                    <optgroup key={group.value} label={group.label}>
-                      {categories
-                        .filter(
-                          (c) =>
-                            c.expense_group === group.value &&
-                            (c.id === form.category_id || !c.disabled_from || c.disabled_from > form.period_start)
-                        )
-                        .map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                            {c.calc_method === 'manual' ? '' : ' (automatic; adds to it)'}
-                          </option>
-                        ))}
-                    </optgroup>
-                  ))}
-                </select>
-              </Field>
-            )}
-            <Field label="Amount (LKR)">
-              <input
-                type="number"
-                step="0.01"
-                required
-                autoFocus={Boolean(category)}
-                className={inputClass}
-                value={form.amount}
-                onChange={(e) => setForm({ ...form, amount: e.target.value })}
-              />
-            </Field>
-            <Field label="From date">
-              <input
-                type="date"
-                required
-                className={inputClass}
-                value={form.period_start}
-                onChange={(e) => setForm({ ...form, period_start: e.target.value })}
-              />
-            </Field>
-            <Field label="To date">
-              <input
-                type="date"
-                required
-                min={form.period_start}
-                className={inputClass}
-                value={form.period_end}
-                onChange={(e) => setForm({ ...form, period_end: e.target.value })}
-              />
-            </Field>
-          </div>
-          <Field label="Description (optional)">
-            <input
-              className={inputClass}
-              maxLength={300}
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-            />
-          </Field>
-          <NoticeBox notice={notice ?? (settings.error ? { kind: 'error', text: settings.error } : null)} />
-          <div className="flex gap-2">
-            <Button type="submit" disabled={isBusy}>
-              {editingId ? 'Save changes' : 'Add expense'}
-            </Button>
-            {editingId ? (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setEditingId(null);
-                  setForm(blank);
-                }}
-              >
-                Cancel
-              </Button>
-            ) : null}
-          </div>
-        </form>
-      </Card>
-
-      <Card title="Expenses in This Period" description={`Entries that touch ${period.from} to ${period.to}. Amounts are for the full entry.`}>
-        {entries.error ? <NoticeBox notice={{ kind: 'error', text: entries.error }} /> : null}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-slate-200">
-                <th className={th}>Category</th>
-                <th className={th}>Dates</th>
-                <th className={th}>Description</th>
-                <th className={`${th} text-right`}>Amount</th>
-                <th className={th} />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {rows.map((entry) => (
-                <tr key={entry.id}>
-                  <td className={`${td} font-medium text-slate-900`}>{nameOf(entry.category_id)}</td>
-                  <td className={`${td} whitespace-nowrap text-slate-600`}>
-                    {entry.period_start === entry.period_end
-                      ? entry.period_start
-                      : `${entry.period_start} to ${entry.period_end}`}
-                  </td>
-                  <td className={`${td} text-slate-600`}>{entry.description ?? '-'}</td>
-                  <td className={`${td} ${num}`}>{formatAmount(entry.amount)}</td>
-                  <td className="py-2 text-right whitespace-nowrap">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={isBusy}
-                      onClick={() => {
-                        setEditingId(entry.id);
-                        setNotice(null);
-                        setForm({
-                          category_id: entry.category_id,
-                          amount: String(entry.amount),
-                          period_start: entry.period_start,
-                          period_end: entry.period_end,
-                          description: entry.description ?? '',
-                        });
-                      }}
-                    >
-                      Edit
-                    </Button>{' '}
-                    <Button type="button" size="sm" variant="destructive" disabled={isBusy} onClick={() => void handleDelete(entry)}>
-                      Delete
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-              {entries.data && rows.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-6 text-center text-slate-500">
-                    No expenses entered for this period.
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-    </>
-  );
-}
-````
-
 #### `components/profit-loss/PeriodPicker.tsx`
 
 <!-- file: components/profit-loss/PeriodPicker.tsx -->
@@ -6547,7 +6560,7 @@ import { usePathname } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 
 const SECTIONS = [
-  { href: '/profit-loss', label: 'Overview' },
+  // Overview is hidden: { href: '/profit-loss', label: 'Overview' }
   { href: '/profit-loss/carnival', label: 'Profit & Loss' },
   { href: '/profit-loss/settings', label: 'Settings' },
 ];

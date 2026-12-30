@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 
 const SECTIONS = [
-  { href: '/profit-loss', label: 'Overview' },
+  // Overview is hidden: { href: '/profit-loss', label: 'Overview' }
   { href: '/profit-loss/carnival', label: 'Profit & Loss' },
   { href: '/profit-loss/settings', label: 'Settings' },
 ];

@@ -396,7 +396,7 @@ export async function computeCarnivalReport(from: string, to: string): Promise<C
 
   if (otherExpenses.count) {
     report.statement.warnings.push(
-      `${otherExpenses.count} expense(s) on the P&L Overview page fall in this period. They are kept separately and are not included here.`
+      `${otherExpenses.count} expense(s) from the hidden Overview page fall in this period. They are kept separately and are not included here.`
     );
   }
   return report;

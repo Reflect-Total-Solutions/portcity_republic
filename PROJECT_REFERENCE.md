@@ -135,7 +135,7 @@ app/
   (auth)/                login, logout
   (pos)/dashboard/       The whole cashier screen
   (admin)/admin/         Admin and vendor pages
-  profit-loss/           P&L overview page (outside the admin login check)
+  profit-loss/           P&L pages (outside the admin login check). page.tsx only redirects to carnival/
   profit-loss/(carnival)/  Carnival P&L, snapshots and Settings
   api/                   Server routes (section 9)
 components/admin|auth|pos|ui|profit-loss
@@ -392,7 +392,7 @@ List limits: activities, categories and users return at most **100** rows, even 
 | `/admin/reports/...` | daily, activity, cashier, transactions, shift |
 | `/admin/refund`, `audit-log`, `maintenance`, `backup` | Admin tools |
 | `/admin/vendor`, `/admin/vendor/reports` | Vendor pages |
-| `/profit-loss` | Overview: code screen, KPIs, vendor rates, expenses. Opened by its own link; **deliberately not in the admin sidebar**. The other sections are tabs (`SectionNav.tsx`) |
+| `/profit-loss` | Redirects to `/profit-loss/carnival`. **Overview (KPIs, vendor rates, expenses, change access code, lock) is hidden, not deleted:** its code is `components/profit-loss/OverviewPage.tsx`, its API still works. To show it, export it from `app/profit-loss/page.tsx` and restore its line in `SectionNav.tsx`. The section is opened by its own link; **deliberately not in the admin sidebar**. The other sections are tabs (`SectionNav.tsx`) |
 | `/profit-loss/carnival` | Carnival statement tables and snapshots. Accepts `?from=&to=` |
 | `/profit-loss/carnival/snapshots/[id]` | One saved snapshot: view, edit, recalculate, delete, PDF, Excel |
 | `/profit-loss/settings` | Games and shares, expense categories, income tax |
